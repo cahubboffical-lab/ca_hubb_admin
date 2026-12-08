@@ -56,6 +56,8 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -144,6 +146,77 @@ class ApiController extends Controller
         }
     }
 
+
+    private function phoneCandidates(string $number, string $countryCode = ''): array
+    {
+        $number = preg_replace('/[^0-9]/', '', $number);
+        $countryCode = preg_replace('/[^0-9]/', '', $countryCode);
+
+        $candidates = [];
+
+        if ($number !== '') {
+            $candidates[] = $number;
+        }
+
+        if ($countryCode !== '' && str_starts_with($number, $countryCode)) {
+            $withoutCode = substr($number, strlen($countryCode));
+            if ($withoutCode !== '') {
+                $candidates[] = $withoutCode;
+                $candidates[] = '0' . ltrim($withoutCode, '0');
+            }
+        }
+
+        if (str_starts_with($number, '0')) {
+            $withoutZero = ltrim($number, '0');
+
+            if ($withoutZero !== '') {
+                $candidates[] = $withoutZero;
+
+                if ($countryCode !== '') {
+                    $candidates[] = $countryCode . $withoutZero;
+                }
+            }
+        } elseif ($countryCode !== '') {
+            $candidates[] = $countryCode . $number;
+            $candidates[] = '0' . $number;
+        }
+
+        return array_values(
+            array_unique(
+                array_filter($candidates, fn ($value) => $value !== '')
+            )
+        );
+    }
+
+    private function findPhoneUser(
+        string $number,
+        string $countryCode = '',
+        bool $withTrashed = false
+    ): ?User {
+        $countryCode = preg_replace('/[^0-9]/', '', $countryCode);
+        $candidates = $this->phoneCandidates($number, $countryCode);
+
+        $query = User::query()
+            ->where('type', 'phone')
+            ->whereIn('mobile', $candidates);
+
+        if ($withTrashed) {
+            $query->withTrashed();
+        }
+
+        if ($countryCode !== '') {
+            $query->where(function ($q) use ($countryCode) {
+                $q->where('country_code', $countryCode)
+                    ->orWhere('country_code', '+' . $countryCode)
+                    ->orWhereNull('country_code')
+                    ->orWhere('country_code', '');
+            });
+        }
+
+        return $query->first();
+    }
+
+
     public function userSignup(Request $request)
     {
         try {
@@ -165,26 +238,97 @@ class ApiController extends Controller
 
             $type = $request->type;
             $firebase_id = $request->firebase_id;
-            if ($type == 'phone' && ! empty($request->password) && $request->boolean('is_login')) {
 
-                $mobile = ltrim($request->mobile, '+');
-                $countryCode = ltrim($request->country_code, '+');
-                $user = User::where('type', 'phone')
-                    ->where('mobile', $mobile)  
+            if (
+                $type === 'email' &&
+                ! empty($request->password) &&
+                $request->boolean('is_login')
+            ) {
+                $email = strtolower(trim((string) $request->email));
+
+                $emailUser = User::query()
+                    ->whereRaw('LOWER(email) = ?', [$email])
+                    ->where('type', 'email')
                     ->withTrashed()
                     ->first();
-                
-                    if (!$user) {
-                        return ResponseService::errorResponse(
-                            __('User not found. Please signup first.')
-                        );
-                    }
 
-                    if ($user->deleted_at) {
-                        return ResponseService::errorResponse(
-                            __('User is deactivated. Please contact the administrator.')
-                        );
-                    }
+                if (! $emailUser) {
+                    return ResponseService::errorResponse(
+                        __('User not found. Please signup first.')
+                    );
+                }
+
+                if ($emailUser->deleted_at) {
+                    return ResponseService::errorResponse(
+                        __('User is deactivated. Please contact the administrator.')
+                    );
+                }
+
+                if (empty($emailUser->password)) {
+                    return ResponseService::errorResponse(
+                        'PASSWORD_NOT_SET_USE_FIREBASE'
+                    );
+                }
+
+                if (! Hash::check($request->password, $emailUser->password)) {
+                    return ResponseService::errorResponse(
+                        __('Invalid password.')
+                    );
+                }
+
+                if (! empty($request->fcm_id)) {
+                    UserFcmToken::updateOrCreate(
+                        ['fcm_token' => $request->fcm_id],
+                        [
+                            'user_id' => $emailUser->id,
+                            'platform_type' => $request->platform_type,
+                            'created_at' => Carbon::now(),
+                            'updated_at' => Carbon::now(),
+                        ]
+                    );
+                }
+
+                $token = $emailUser
+                    ->createToken($emailUser->name ?? 'CA HUBB')
+                    ->plainTextToken;
+
+                return ResponseService::successResponse(
+                    __('User logged-in successfully'),
+                    $emailUser,
+                    ['token' => $token]
+                );
+            }
+            if ($type == 'phone' && ! empty($request->password) && $request->boolean('is_login')) {
+
+                $mobile = preg_replace(
+                    '/[^0-9]/',
+                    '',
+                    (string) $request->mobile
+                );
+
+                $countryCode = preg_replace(
+                    '/[^0-9]/',
+                    '',
+                    (string) $request->country_code
+                );
+
+                $user = $this->findPhoneUser(
+                    $mobile,
+                    $countryCode,
+                    true
+                );
+
+                if (! $user) {
+                    return ResponseService::errorResponse(
+                        __('User not found. Please signup first.')
+                    );
+                }
+
+                if ($user->deleted_at) {
+                    return ResponseService::errorResponse(
+                        __('User is deactivated. Please contact the administrator.')
+                    );
+                }
 
                     // password exists check
                     if (empty($user->password)) {
@@ -289,13 +433,35 @@ class ApiController extends Controller
             if ($validator->fails()) {
                 ResponseService::validationError($validator->errors()->first());
             }
-            $mobile = ltrim($request->number, '+');
-            $countryCode = ltrim($request->country_code, '+');
+            $mobile = preg_replace('/[^0-9]/', '', (string) $request->number);
+            $countryCode = preg_replace('/[^0-9]/', '', (string) $request->country_code);
 
-            $mobileWithCode = $countryCode . $mobile;
+            $mobileCandidates = [$mobile];
+
+            if ($countryCode !== '' && str_starts_with($mobile, $countryCode)) {
+                $withoutCountryCode = substr($mobile, strlen($countryCode));
+                if ($withoutCountryCode !== '') {
+                    $mobileCandidates[] = $withoutCountryCode;
+                }
+            }
+
+            if (str_starts_with($mobile, '0')) {
+                $mobileCandidates[] = substr($mobile, 1);
+            }
+
+            $mobileCandidates = array_values(array_unique($mobileCandidates));
 
             $user = User::where('type', 'phone')
-                ->where('mobile', $mobile)->first();
+                ->whereIn('mobile', $mobileCandidates)
+                ->when($countryCode !== '', function ($query) use ($countryCode) {
+                    $query->where(function ($countryQuery) use ($countryCode) {
+                        $countryQuery
+                            ->where('country_code', $countryCode)
+                            ->orWhere('country_code', '+' . $countryCode)
+                            ->orWhereNull('country_code');
+                    });
+                })
+                ->first();
 
             if (! $user) {
                 ResponseService::errorResponse(__('User not found.'));
@@ -303,6 +469,13 @@ class ApiController extends Controller
 
             $user->password = Hash::make($request->new_password);
             $user->save();
+            $user->refresh();
+
+            if (! Hash::check($request->new_password, $user->password)) {
+                return ResponseService::errorResponse(
+                    __('Password could not be updated. Please try again.')
+                );
+            }
 
             ResponseService::successResponse(__('Password reset successfully.'));
         } catch (Throwable $th) {
@@ -658,6 +831,7 @@ class ApiController extends Controller
                 'contact' => 'nullable|numeric',
                 'show_only_to_premium' => 'required|boolean',
                 'video_link' => 'nullable|url',
+                'video' => 'nullable|file|mimes:mp4,mov,m4v,webm|max:51200',
                 'gallery_images' => 'nullable|array|min:1',
                 'gallery_images.*' => 'nullable|mimes:jpeg,png,jpg|max:7168',
                 'image' => 'required|mimes:jpeg,png,jpg|max:7168',
@@ -829,8 +1003,24 @@ class ApiController extends Controller
                 'expiry_date' => $expiryDate,
             ];
             if ($request->hasFile('image')) {
-                $data['image'] = FileService::compressAndUpload($request->file('image'), $this->uploadFolder, true);
+                $data['image'] = FileService::compressAndUpload(
+                    $request->file('image'),
+                    $this->uploadFolder,
+                    true
+                );
             }
+
+            if ($request->hasFile('video')) {
+                $videoPath = FileService::upload(
+                    $request->file('video'),
+                    $this->uploadFolder . '/videos'
+                );
+
+                $data['video_link'] = url(Storage::url($videoPath));
+            }
+
+            unset($data['video']);
+
             $item = Item::create($data);
             if (! empty($translations)) {
                 foreach ($translations as $languageId => $translationData) {
@@ -1383,6 +1573,8 @@ class ApiController extends Controller
             'custom_field_files' => 'nullable|array',
             'custom_field_files.*' => 'nullable|mimes:jpeg,png,jpg,pdf,doc|max:7168',
             'gallery_images' => 'nullable|array',
+            'video' => 'nullable|file|mimes:mp4,mov,m4v,webm|max:51200',
+            'video_link' => 'nullable|url',
             'currency_id' => 'nullable|exists:currencies,id',
         ]);
         if ($validator->fails()) {
@@ -1416,8 +1608,40 @@ class ApiController extends Controller
             $data['slug'] = $uniqueSlug;
             $data['status'] = $status;
             if ($request->hasFile('image')) {
-                $data['image'] = FileService::compressAndReplace($request->file('image'), $this->uploadFolder, $item->getRawOriginal('image'), true);
+                $data['image'] = FileService::compressAndReplace(
+                    $request->file('image'),
+                    $this->uploadFolder,
+                    $item->getRawOriginal('image'),
+                    true
+                );
             }
+
+            if ($request->hasFile('video')) {
+                // Delete previous locally uploaded video when applicable.
+                $oldVideo = $item->video_link;
+
+                if (! empty($oldVideo)) {
+                    $storagePrefix = url(Storage::url(''));
+
+                    if (str_starts_with($oldVideo, $storagePrefix)) {
+                        $oldVideoPath = ltrim(
+                            str_replace($storagePrefix, '', $oldVideo),
+                            '/'
+                        );
+
+                        FileService::delete($oldVideoPath);
+                    }
+                }
+
+                $videoPath = FileService::upload(
+                    $request->file('video'),
+                    $this->uploadFolder . '/videos'
+                );
+
+                $data['video_link'] = url(Storage::url($videoPath));
+            }
+
+            unset($data['video']);
 
             $item->update($data);
             // Update or create item translations
@@ -4021,6 +4245,415 @@ class ApiController extends Controller
             return ResponseService::errorResponse();
         }
     }
+
+    public function requestPasswordResetOtp(Request $request)
+    {
+        try {
+            $validator = Validator::make($request->all(), [
+                'type' => 'required|in:phone,email',
+                'email' => 'required_if:type,email|nullable|email',
+                'number' => 'required_if:type,phone|nullable|string',
+                'country_code' => 'required_if:type,phone|nullable|string',
+            ]);
+
+            if ($validator->fails()) {
+                return ResponseService::validationError($validator->errors()->first());
+            }
+
+            $type = $request->string('type')->toString();
+            $countryCode = '';
+
+            if ($type === 'email') {
+                $identifier = strtolower(trim((string) $request->email));
+
+                $user = User::query()
+                    ->whereRaw('LOWER(email) = ?', [$identifier])
+                    ->where('type', 'email')
+                    ->withTrashed()
+                    ->first();
+            } else {
+                $countryCode = preg_replace('/[^0-9]/', '', (string) $request->country_code);
+                $number = preg_replace('/[^0-9]/', '', (string) $request->number);
+
+                if ($countryCode !== '' && str_starts_with($number, $countryCode)) {
+                    $number = substr($number, strlen($countryCode));
+                }
+
+                $identifier = ltrim($number, '0');
+                $user = $this->findPhoneUser($identifier, $countryCode, true);
+            }
+
+            if (! $user) {
+                return ResponseService::errorResponse(__('User does not exist.'));
+            }
+
+            if ($user->deleted_at) {
+                return ResponseService::errorResponse(
+                    __('User is deactivated. Please contact the administrator.')
+                );
+            }
+
+            // Firebase handles sending phone reset codes from the client.
+            if ($type === 'phone') {
+                return ResponseService::successResponse(__('Phone number ready for Firebase verification.'));
+            }
+
+            $otp = (string) random_int(100000, 999999);
+
+            DB::table('password_reset_otps')->updateOrInsert(
+                [
+                    'type' => $type,
+                    'identifier' => $identifier,
+                ],
+                [
+                    'country_code' => $type === 'phone' ? $countryCode : null,
+                    'otp_hash' => Hash::make($otp),
+                    'attempts' => 0,
+                    'expires_at' => now()->addMinutes(10),
+                    'reset_token_hash' => null,
+                    'verified_at' => null,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]
+            );
+
+            if ($type === 'email') {
+                Mail::raw(
+                    "Your CA HUBB password reset code is: {$otp}\n\n" .
+                    "This code expires in 10 minutes.\n" .
+                    "Do not share this code with anyone.",
+                    function ($message) use ($identifier) {
+                        $message
+                            ->to($identifier)
+                            ->subject('CA HUBB Password Reset Code');
+                    }
+                );
+            } else {
+                $twilioSettings = Setting::whereIn('name', [
+                    'twilio_account_sid',
+                    'twilio_auth_token',
+                    'twilio_my_phone_number',
+                ])->pluck('value', 'name');
+
+                $sid = trim((string) ($twilioSettings['twilio_account_sid'] ?? ''));
+                $token = trim((string) ($twilioSettings['twilio_auth_token'] ?? ''));
+                $from = trim((string) ($twilioSettings['twilio_my_phone_number'] ?? ''));
+
+                if ($sid === '' || $token === '' || $from === '') {
+                    return ResponseService::errorResponse(
+                        __('SMS service is not configured.')
+                    );
+                }
+
+                $toNumber = '+' . $countryCode . $identifier;
+
+                $client = new TwilioRestClient($sid, $token);
+
+                $client->messages->create($toNumber, [
+                    'from' => $from,
+                    'body' =>
+                        "CA HUBB password reset code: {$otp}. " .
+                        "This code expires in 10 minutes. Do not share it.",
+                ]);
+            }
+
+            return ResponseService::successResponse(
+                __('Verification code sent successfully.')
+            );
+        } catch (Throwable $th) {
+            ResponseService::logErrorResponse(
+                $th,
+                'API Controller -> requestPasswordResetOtp'
+            );
+
+            return ResponseService::errorResponse(
+                __('Unable to send verification code.')
+            );
+        }
+    }
+    public function verifyPasswordResetOtp(Request $request)
+    {
+        try {
+            $validator = Validator::make($request->all(), [
+                'type' => 'required|in:phone,email',
+                'email' => 'required_if:type,email|nullable|email',
+                'number' => 'required_if:type,phone|nullable|string',
+                'country_code' => 'required_if:type,phone|nullable|string',
+                'otp' => 'required|digits:6',
+            ]);
+
+            if ($validator->fails()) {
+                return ResponseService::validationError(
+                    $validator->errors()->first()
+                );
+            }
+
+            $type = $request->string('type')->toString();
+
+            if ($type === 'email') {
+                $identifier = strtolower(trim((string) $request->email));
+            } else {
+                $countryCode = preg_replace(
+                    '/[^0-9]/',
+                    '',
+                    (string) $request->country_code
+                );
+
+                $number = preg_replace(
+                    '/[^0-9]/',
+                    '',
+                    (string) $request->number
+                );
+
+                if (
+                    $countryCode !== '' &&
+                    str_starts_with($number, $countryCode)
+                ) {
+                    $number = substr($number, strlen($countryCode));
+                }
+
+                $identifier = ltrim($number, '0');
+            }
+
+            if ($type === 'phone') {
+                $validator = Validator::make($request->all(), [
+                    'firebase_id_token' => 'required|string',
+                ]);
+                if ($validator->fails()) {
+                    return ResponseService::validationError('Firebase phone verification is required.');
+                }
+                $user = $this->findPhoneUser($identifier, $countryCode, true);
+                if (! $user || $user->deleted_at || empty($user->firebase_id)) {
+                    return ResponseService::errorResponse('Phone account is unavailable.');
+                }
+                $projectId = (string) Setting::where('name', 'firebase_project_id')->value('value');
+                if ($projectId === '') {
+                    return ResponseService::errorResponse('Firebase configuration is unavailable.');
+                }
+                $certResponse = Http::timeout(12)->get('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
+                if (! $certResponse->successful() || ! is_array($certResponse->json())) {
+                    return ResponseService::errorResponse('Unable to validate Firebase token.');
+                }
+                $keys = [];
+                foreach ($certResponse->json() as $kid => $pem) {
+                    if (is_string($pem)) {
+                        $keys[$kid] = new \Firebase\JWT\Key($pem, 'RS256');
+                    }
+                }
+                try {
+                    $claims = \Firebase\JWT\JWT::decode((string) $request->firebase_id_token, $keys);
+                } catch (\Throwable $e) {
+                    return ResponseService::validationError('Firebase verification expired or invalid.');
+                }
+                $expectedPhone = '+' . $countryCode . $identifier;
+                $authTime = (int) ($claims->auth_time ?? 0);
+                $timeNow = now()->timestamp;
+                if (
+                    ($claims->aud ?? null) !== $projectId ||
+                    ($claims->iss ?? null) !== 'https://securetoken.google.com/' . $projectId ||
+                    ($claims->firebase->sign_in_provider ?? null) !== 'phone' ||
+                    ! hash_equals((string) $user->firebase_id, (string) ($claims->sub ?? '')) ||
+                    ! hash_equals($expectedPhone, (string) ($claims->phone_number ?? '')) ||
+                    $authTime <= 0 || $authTime > $timeNow + 60 || $authTime < $timeNow - 300
+                ) {
+                    return ResponseService::validationError('Phone identity verification failed.');
+                }
+                $resetToken = Str::random(64);
+                DB::table('password_reset_otps')->updateOrInsert(
+                    ['type' => 'phone', 'identifier' => $identifier],
+                    [
+                        'country_code' => $countryCode,
+                        'otp_hash' => Hash::make(Str::random(64)),
+                        'attempts' => 0,
+                        'expires_at' => now()->addMinutes(15),
+                        'reset_token_hash' => Hash::make($resetToken),
+                        'verified_at' => now(),
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]
+                );
+                return ResponseService::successResponse(__('Verification successful.'), [
+                    'reset_token' => $resetToken,
+                ]);
+            }
+
+            $record = DB::table('password_reset_otps')
+                ->where('type', $type)
+                ->where('identifier', $identifier)
+                ->first();
+
+            if (! $record) {
+                return ResponseService::errorResponse(
+                    __('Verification code not found.')
+                );
+            }
+
+            if (now()->greaterThan($record->expires_at)) {
+                DB::table('password_reset_otps')
+                    ->where('id', $record->id)
+                    ->delete();
+
+                return ResponseService::validationError(
+                    __('Verification code has expired.')
+                );
+            }
+
+            if ((int) $record->attempts >= 3) {
+                DB::table('password_reset_otps')
+                    ->where('id', $record->id)
+                    ->delete();
+
+                return ResponseService::validationError(
+                    __('Too many invalid attempts. Please request a new code.')
+                );
+            }
+
+            if (! Hash::check((string) $request->otp, $record->otp_hash)) {
+                DB::table('password_reset_otps')
+                    ->where('id', $record->id)
+                    ->increment('attempts');
+
+                return ResponseService::validationError(
+                    __('Invalid verification code.')
+                );
+            }
+
+            $resetToken = Str::random(64);
+
+            DB::table('password_reset_otps')
+                ->where('id', $record->id)
+                ->update([
+                    'reset_token_hash' => Hash::make($resetToken),
+                    'verified_at' => now(),
+                    'expires_at' => now()->addMinutes(15),
+                    'updated_at' => now(),
+                ]);
+
+            return ResponseService::successResponse(
+                __('Verification successful.'),
+                [
+                    'reset_token' => $resetToken,
+                ]
+            );
+        } catch (Throwable $th) {
+            ResponseService::logErrorResponse(
+                $th,
+                'API Controller -> verifyPasswordResetOtp'
+            );
+
+            return ResponseService::errorResponse();
+        }
+    }
+
+    public function completePasswordReset(Request $request)
+    {
+        try {
+            $validator = Validator::make($request->all(), [
+                'type' => 'required|in:phone,email',
+                'email' => 'required_if:type,email|nullable|email',
+                'number' => 'required_if:type,phone|nullable|string',
+                'country_code' => 'required_if:type,phone|nullable|string',
+                'reset_token' => 'required|string|min:40',
+                'new_password' => 'required|string|min:6',
+            ]);
+
+            if ($validator->fails()) {
+                return ResponseService::validationError(
+                    $validator->errors()->first()
+                );
+            }
+
+            $type = $request->string('type')->toString();
+
+            if ($type === 'email') {
+                $identifier = strtolower(trim((string) $request->email));
+
+                $user = User::query()
+                    ->whereRaw('LOWER(email) = ?', [$identifier])
+                    ->where('type', 'email')
+                    ->withTrashed()
+                    ->first();
+            } else {
+                $countryCode = preg_replace(
+                    '/[^0-9]/',
+                    '',
+                    (string) $request->country_code
+                );
+
+                $number = preg_replace(
+                    '/[^0-9]/',
+                    '',
+                    (string) $request->number
+                );
+
+                if (
+                    $countryCode !== '' &&
+                    str_starts_with($number, $countryCode)
+                ) {
+                    $number = substr($number, strlen($countryCode));
+                }
+
+                $identifier = ltrim($number, '0');
+
+                $user = $this->findPhoneUser(
+                    $identifier,
+                    $countryCode,
+                    true
+                );
+            }
+
+            if (! $user) {
+                return ResponseService::errorResponse(
+                    __('User does not exist.')
+                );
+            }
+
+            if ($user->deleted_at) {
+                return ResponseService::errorResponse(
+                    __('User is deactivated. Please contact the administrator.')
+                );
+            }
+
+            $record = DB::table('password_reset_otps')
+                ->where('type', $type)
+                ->where('identifier', $identifier)
+                ->first();
+
+            if (
+                ! $record ||
+                empty($record->verified_at) ||
+                empty($record->reset_token_hash) ||
+                now()->greaterThan($record->expires_at) ||
+                ! Hash::check(
+                    (string) $request->reset_token,
+                    $record->reset_token_hash
+                )
+            ) {
+                return ResponseService::validationError(
+                    __('Password reset session is invalid or expired.')
+                );
+            }
+
+            $user->password = Hash::make($request->new_password);
+            $user->save();
+
+            DB::table('password_reset_otps')
+                ->where('id', $record->id)
+                ->delete();
+
+            return ResponseService::successResponse(
+                __('Password reset successfully.')
+            );
+        } catch (Throwable $th) {
+            ResponseService::logErrorResponse(
+                $th,
+                'API Controller -> completePasswordReset'
+            );
+
+            return ResponseService::errorResponse();
+        }
+    }
+
     public function getOtp(Request $request)
     {
         try {
@@ -4034,8 +4667,32 @@ class ApiController extends Controller
             }
 
             // Normalize inputs
-            $countryCode = ltrim(trim($request->query('country_code')), '+');
-            $number = preg_replace('/\D/', '', $request->query('number'));
+            $countryCode = preg_replace(
+                '/[^0-9]/',
+                '',
+                (string) $request->input('country_code')
+            );
+
+            $number = preg_replace(
+                '/[^0-9]/',
+                '',
+                (string) $request->input('number')
+            );
+
+            if (
+                $countryCode !== '' &&
+                str_starts_with($number, $countryCode)
+            ) {
+                $number = substr($number, strlen($countryCode));
+            }
+
+            $number = ltrim($number, '0');
+
+            if ($countryCode === '' || $number === '') {
+                return ResponseService::validationError(
+                    __('Invalid phone number.')
+                );
+            }
 
             $toNumber = '+' . $countryCode . $number;
 
@@ -4070,13 +4727,14 @@ class ApiController extends Controller
                 [
                     'otp' => $otp,
                     'expire_at' => $expireAt,
+                    'attempts' => 0,
                 ]
             );
 
             // Send OTP
             $client->messages->create($toNumber, [
                 'from' => $twilioSettings['twilio_my_phone_number'],
-                'body' => "Your OTP is: $otp. It expires in 10 minutes.",
+                'body' => "CA HUBB verification code: $otp. This code expires in 10 minutes. Do not share it with anyone.",
             ]);
 
             return ResponseService::successResponse(__('OTP sent successfully.'));
@@ -4094,14 +4752,26 @@ class ApiController extends Controller
                 'number' => 'required|string',
                 'country_code' => 'required|string',
                 'otp' => 'required|numeric|digits:6',
+                'forgot_password' => 'nullable|boolean',
             ]);
 
             if ($validator->fails()) {
                 return ResponseService::validationError($validator->errors()->first());
             }
 
-            $number = $request->query('number');
-            $countryCode = $request->query('country_code');
+            $number = preg_replace(
+                '/[^0-9]/',
+                '',
+                (string) $request->input('number')
+            );
+
+            $countryCode = preg_replace(
+                '/[^0-9]/',
+                '',
+                (string) $request->input('country_code')
+            );
+
+            $forgotPassword = $request->boolean('forgot_password');
 
             // Format full phone number
             // $requestNumber = $countryCode.$number;
@@ -4109,7 +4779,10 @@ class ApiController extends Controller
             // $trimmedNumber = ltrim($requestNumber, '+');
             // $toNumber = '+'.$trimmedNumber;
 
-            $otpRecord = NumberOtp::where('number', $number)->first();
+            $otpRecord = NumberOtp::whereIn(
+                'number',
+                $this->phoneCandidates($number, $countryCode)
+            )->first();
             if (! $otpRecord) {
                 return ResponseService::errorResponse(__('OTP not found.'));
             }
@@ -4130,11 +4803,44 @@ class ApiController extends Controller
             }
             $otpRecord->delete();
 
-            $user = User::where('mobile', $request->number)->where('type', 'phone')->first();
+            if ($forgotPassword) {
+                $user = $this->findPhoneUser(
+                    $number,
+                    $countryCode,
+                    true
+                );
+
+                if (! $user) {
+                    return ResponseService::errorResponse(
+                        __('User does not exist.')
+                    );
+                }
+
+                if ($user->deleted_at) {
+                    return ResponseService::errorResponse(
+                        __('User is deactivated. Please contact the administrator.')
+                    );
+                }
+
+                return ResponseService::successResponse(
+                    __('OTP verified successfully.'),
+                    [
+                        'verified' => true,
+                        'user_id' => $user->id,
+                    ]
+                );
+            }
+
+            $user = $this->findPhoneUser(
+                $number,
+                $countryCode,
+                false
+            );
 
             if (! $user) {
                 $user = User::create([
-                    'mobile' => $request->number,
+                    'mobile' => $number,
+                    'country_code' => $countryCode,
                     'type' => 'phone',
                 ]);
 
@@ -4167,13 +4873,14 @@ class ApiController extends Controller
         }
 
         try {
-            $mobile = ltrim($request->mobile, '+');
-            $countryCode = ltrim($request->country_code, '+');
-            $mobileWithCode = $countryCode . $mobile;
-            $userExists = User::where('type', 'phone')
-                    ->where('mobile', $mobile)
-                    ->withTrashed()
-                    ->first();
+            $mobile = $request->mobile;
+            $countryCode = $request->country_code;
+
+            $userExists = $this->findPhoneUser(
+                $mobile,
+                $countryCode,
+                true
+            );
                 
                 if (! $userExists) {
                     return ResponseService::errorResponse(

@@ -64,8 +64,16 @@
                             <div class="row">
                                 <div class="col-6 mb-3">
                                     <label>{{ __('Name') }} <span class="text-danger">*</span></label>
-                                    <input type="text" name="name" id="name-input" value="{{ old('name') }}"
-                                        class="form-control" required>
+                                    <input type="text"
+                                        name="name"
+                                        id="name-input"
+                                        value="{{ old('name') }}"
+                                        class="form-control"
+                                        required
+                                        pattern="[A-Za-z ]+"
+                                        data-parsley-pattern="^[A-Za-z ]+$"
+                                        data-parsley-pattern-message="{{ __('Name must contain alphabets only.') }}"
+                                        oninput="this.value = this.value.replace(/[^A-Za-z ]/g, '')">
                                 </div>
                                 <div class="col-6 mb-3">
                                     <label>{{ __('Slug') }}</label>
@@ -547,11 +555,33 @@
                                 'not-allowed');
                             response.fields.forEach(function(field) {
                                 const isRequired = field.required ? 'required' : '';
+
+                                const normalizedFieldName = (field.name || '')
+                                    .toLowerCase()
+                                    .replace(/[_-]/g, ' ')
+                                    .trim();
+
+                                const isManufactureYear =
+                                    normalizedFieldName === 'year of manufacture' ||
+                                    normalizedFieldName === 'year of manufacturing';
                                 html += `<div class="col-md-6 mb-3">`;
                                 html +=
                                     `<label>${field.name}${field.required ? ' <span class="text-danger">*</span>' : ''}</label>`;
 
-                                if (field.type === 'textbox') {
+                                if (isManufactureYear) {
+                                    const currentYear = new Date().getFullYear();
+
+                                    html += `
+                                        <input type="number"
+                                            name="custom_fields[${field.id}]"
+                                            class="form-control custom-field-input manufacture-year-input"
+                                            min="1886"
+                                            max="${currentYear}"
+                                            step="1"
+                                            inputmode="numeric"
+                                            placeholder="e.g. ${currentYear}"
+                                            ${isRequired}>`;
+                                } else if (field.type === 'textbox') {
                                     html +=
                                         `<input type="text" name="custom_fields[${field.id}]" class="form-control custom-field-input" ${isRequired}>`;
                                 } else if (field.type === 'number') {
@@ -789,6 +819,10 @@
                         showErrorToast('Please enter a name.');
                         $('#name-input').focus();
                         isValid = false;
+                    } else if (!/^[A-Za-z ]+$/.test(name)) {
+                        showErrorToast('Name must contain alphabets only.');
+                        $('#name-input').focus();
+                        isValid = false;
                     } else if (!description) {
                         showErrorToast('Please enter a description.');
                         $('#description-input').focus();
@@ -848,6 +882,26 @@
                     if (!isValid && firstInvalidField) {
                         showErrorToast('Please fill all required custom fields.');
                         firstInvalidField.focus();
+                    }
+
+                    if (isValid) {
+                        const currentYear = new Date().getFullYear();
+
+                        $('.manufacture-year-input').each(function() {
+                            const year = $(this).val();
+
+                            if (
+                                year &&
+                                (!/^\d{4}$/.test(year) ||
+                                    Number(year) < 1886 ||
+                                    Number(year) > currentYear)
+                            ) {
+                                showErrorToast('Please enter a valid Year of Manufacture.');
+                                $(this).focus();
+                                isValid = false;
+                                return false;
+                            }
+                        });
                     }
 
                     // Validate checkbox groups

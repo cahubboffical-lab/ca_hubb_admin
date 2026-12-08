@@ -33,7 +33,11 @@
                                         class="col-sm-6 col-md-6 form-label mt-1">{{ __('Company Name') }}</label>
                                     <input name="company_name" type="text" class="form-control" id="company_name"
                                         placeholder="{{ __('Company Name') }}" value="{{ $settings['company_name'] ?? '' }}"
-                                        required>
+                                        required
+                                        pattern="[A-Za-z ]+"
+                                        data-parsley-pattern="^[A-Za-z ]+$"
+                                        data-parsley-pattern-message="{{ __('Company Name must contain alphabets only.') }}"
+                                        oninput="this.value = this.value.replace(/[^A-Za-z ]/g, '')">
                                 </div>
                                 <div class="col-sm-12 form-group mandatory">
                                     <label for="company_email"

@@ -1,4 +1,5 @@
 <?php
+use App\Http\Controllers\CarInspectionSettingsController;
 
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\AuctionSheetVerificationAdminController;
@@ -668,3 +669,95 @@ Route::get('/debug-queue', function () {
         'env_queue_connection' => env('QUEUE_CONNECTION', 'not set'),
     ]);
 });
+
+
+Route::middleware(['auth'])->group(function () {
+    Route::get(
+        'car-inspection-leads',
+        [\App\Http\Controllers\CarServiceLeadAdminController::class, 'index']
+    )->name('car-inspection-leads.index');
+
+    Route::patch(
+        'car-inspection-leads/{lead}',
+        [\App\Http\Controllers\CarServiceLeadAdminController::class, 'update']
+    )->name('car-inspection-leads.update');
+});
+
+
+Route::middleware(['auth'])->group(function () {
+    Route::get(
+        'car-inspection-reports',
+        [\App\Http\Controllers\CarInspectionReportController::class, 'index']
+    )->name('car-inspection-reports.index');
+
+    Route::get(
+        'car-inspection-reports/create',
+        [\App\Http\Controllers\CarInspectionReportController::class, 'create']
+    )->name('car-inspection-reports.create');
+
+    Route::post(
+        'car-inspection-reports',
+        [\App\Http\Controllers\CarInspectionReportController::class, 'store']
+    )->name('car-inspection-reports.store');
+
+    Route::get(
+        'car-inspection-reports/{report}/edit',
+        [\App\Http\Controllers\CarInspectionReportController::class, 'edit']
+    )->name('car-inspection-reports.edit');
+
+    Route::put(
+        'car-inspection-reports/{report}',
+        [\App\Http\Controllers\CarInspectionReportController::class, 'update']
+    )->name('car-inspection-reports.update');
+
+    Route::post(
+        'car-inspection-reports/{report}/publish',
+        [\App\Http\Controllers\CarInspectionReportController::class, 'publish']
+    )->name('car-inspection-reports.publish');
+});
+
+Route::get(
+    'inspection-report/{token}',
+    [\App\Http\Controllers\CarInspectionReportController::class, 'publicReport']
+)->name('car-inspection-reports.public');
+
+
+Route::get(
+    'inspection-report/{token}/pdf',
+    [\App\Http\Controllers\CarInspectionReportController::class, 'downloadPdf']
+)->name('car-inspection-reports.pdf');
+
+
+Route::middleware(['auth'])->post(
+    'car-inspection-reports/evidence-upload',
+    [\App\Http\Controllers\CarInspectionReportController::class, 'uploadEvidence']
+)->name('car-inspection-reports.evidence-upload');
+
+
+Route::middleware(['auth'])->prefix('car-inspection-settings')->group(function () {
+    Route::get(
+        '/payments',
+        [CarInspectionSettingsController::class, 'payments']
+    )->name('inspection-settings.payments');
+
+    Route::post(
+        '/payments',
+        [CarInspectionSettingsController::class, 'savePayments']
+    )->name('inspection-settings.payments.save');
+
+    Route::get(
+        '/prices',
+        [CarInspectionSettingsController::class, 'prices']
+    )->name('inspection-settings.prices');
+
+    Route::post(
+        '/prices',
+        [CarInspectionSettingsController::class, 'savePrice']
+    )->name('inspection-settings.prices.save');
+
+    Route::delete(
+        '/prices/{rule}',
+        [CarInspectionSettingsController::class, 'deletePrice']
+    )->name('inspection-settings.prices.delete');
+});
+

@@ -4,13 +4,19 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\FuelPrice;
+use App\Services\FuelPriceAutoUpdater;
 use Illuminate\Http\JsonResponse;
 
 class FuelPriceController extends Controller
 {
     public function latest(): JsonResponse
     {
-        $fuelPrice = FuelPrice::query()->latest('created_at')->latest('id')->first();
+        app(FuelPriceAutoUpdater::class)->refreshIfNeeded();
+
+        $fuelPrice = FuelPrice::query()
+            ->latest('created_at')
+            ->latest('id')
+            ->first();
 
         if (! $fuelPrice) {
             return response()->json([
@@ -30,8 +36,8 @@ class FuelPriceController extends Controller
                 'high_speed_diesel' => $fuelPrice->high_speed_diesel,
                 'lpg' => $fuelPrice->lpg,
                 'kerosene_oil' => $fuelPrice->kerosene_oil,
-                'created_date' => $fuelPrice->created_at?->format('Y-m-d'),
-                'created_at' => $fuelPrice->created_at?->toIso8601String(),
+                'created_date' => $fuelPrice->updated_at?->format('Y-m-d'),
+                'created_at' => $fuelPrice->updated_at?->toIso8601String(),
             ],
         ]);
     }

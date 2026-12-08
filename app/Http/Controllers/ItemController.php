@@ -361,7 +361,7 @@ class ItemController extends Controller
     {
         ResponseService::noPermissionThenSendJson('advertisement-update');
         $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
+            'name' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z ]+$/'],
             'slug' => 'nullable|regex:/^[a-z0-9-]+$/',
             'description' => 'nullable|string',
             'latitude' => 'nullable',
@@ -422,7 +422,7 @@ class ItemController extends Controller
             $fieldLabel = $field->name;
 
             if (in_array($field->type, ['textbox', 'number', 'dropdown', 'radio'])) {
-                if (empty($request->input("custom_fields.$fieldId"))) {
+                if ($request->input("custom_fields.$fieldId") === null || $request->input("custom_fields.$fieldId") === '') {
                     $customFieldErrors["custom_fields.$fieldId"] = "The $fieldLabel field is required.";
                 }
             }
@@ -711,7 +711,7 @@ class ItemController extends Controller
         ResponseService::noPermissionThenSendJson('advertisement-create');
 
         $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
+            'name' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z ]+$/'],
             'slug' => 'nullable|regex:/^[a-z0-9-]+$/',
             'description' => 'required|string',
             'latitude' => 'required',
@@ -779,7 +779,7 @@ class ItemController extends Controller
                 $fieldLabel = $field->name;
 
                 if (in_array($field->type, ['textbox', 'number', 'dropdown', 'radio'])) {
-                    if (empty($request->input("custom_fields.$fieldId"))) {
+                    if ($request->input("custom_fields.$fieldId") === null || $request->input("custom_fields.$fieldId") === '') {
                         $customFieldErrors["custom_fields.$fieldId"] = "The $fieldLabel field is required.";
                     }
                 }

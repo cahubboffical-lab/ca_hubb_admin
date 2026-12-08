@@ -286,4 +286,157 @@ class FileService
             );
         }
     }
+
+
+    public static function compressAndUploadInspectionWatermark(
+        $file,
+        string $folder
+    ): string {
+
+        /*
+         * Inspection evidence can contain large mobile-camera images.
+         * Give this upload operation enough room while still resizing
+         * before watermarking.
+         */
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(120);
+
+        $extension = strtolower(
+            $file->getClientOriginalExtension()
+        );
+
+        if (! in_array(
+            $extension,
+            ['jpg', 'jpeg', 'png'],
+            true
+        )) {
+            throw new \InvalidArgumentException(
+                'Inspection evidence must be JPG, JPEG or PNG.'
+            );
+        }
+
+        $image =
+            \Intervention\Image\Facades\Image::make(
+                $file->getRealPath()
+            );
+
+        /*
+         * Correct phone-camera orientation.
+         */
+        $image->orientate();
+
+        /*
+         * Very large camera photos were causing Intervention Image
+         * to exceed PHP's execution time. Keep enough resolution
+         * for inspection evidence but resize before watermarking.
+         */
+        if (
+            $image->width() > 1920 ||
+            $image->height() > 1920
+        ) {
+            $image->resize(
+                1920,
+                1920,
+                function ($constraint) {
+                    $constraint->aspectRatio();
+                    $constraint->upsize();
+                }
+            );
+        }
+
+        $watermarkPath =
+            public_path(
+                'images/ca-hubb-watermark-transparent.png'
+            );
+
+        if (file_exists($watermarkPath)) {
+
+            $watermark =
+                \Intervention\Image\Facades\Image::make(
+                    $watermarkPath
+                );
+
+            /*
+             * Approx 18% of evidence image width.
+             */
+            $targetWidth = max(
+                110,
+                min(
+                    320,
+                    (int) round(
+                        $image->width() * 0.18
+                    )
+                )
+            );
+
+            $watermark->resize(
+                $targetWidth,
+                null,
+                function ($constraint) {
+                    $constraint->aspectRatio();
+                    $constraint->upsize();
+                }
+            );
+
+            /*
+             * Slight transparency so inspection detail remains visible.
+             */
+            $watermark->opacity(72);
+
+            /*
+             * User requested watermark in the center.
+             */
+            $image->insert(
+                $watermark,
+                'center',
+                0,
+                0
+            );
+
+            $watermark->destroy();
+        }
+
+        $filename =
+            uniqid('', true)
+            .'.'
+            .(
+                $extension === 'png'
+                    ? 'png'
+                    : 'jpeg'
+            );
+
+        $relativePath =
+            trim($folder, '/')
+            .'/'
+            .$filename;
+
+        if ($extension === 'png') {
+
+            $encoded =
+                $image->encode(
+                    'png',
+                    85
+                );
+
+        } else {
+
+            $encoded =
+                $image->encode(
+                    'jpg',
+                    85
+                );
+        }
+
+        \Illuminate\Support\Facades\Storage::disk('public')
+            ->put(
+                $relativePath,
+                (string) $encoded
+            );
+
+        $image->destroy();
+
+        return $relativePath;
+    }
+
+
 }

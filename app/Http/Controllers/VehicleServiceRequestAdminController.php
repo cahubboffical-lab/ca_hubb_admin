@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\UserFcmToken;
+use App\Services\NotificationService;
+
 use App\Models\CarOwnershipRequest;
 use App\Models\CarRegistrationRequest;
 use App\Models\VehicleServiceRequest;
@@ -133,6 +136,32 @@ class VehicleServiceRequestAdminController extends Controller
             'admin_notes' => $validated['admin_notes'],
             'completed_at' => $targetStatus === VehicleServiceRequest::STATUS_COMPLETED ? now() : null,
         ]);
+
+        // Notify the customer whenever admin changes request status.
+        $userId = $serviceRequest->user_id ?? null;
+
+        if ($userId) {
+            $tokens = UserFcmToken::where('user_id', $userId)
+                ->pluck('fcm_token')
+                ->toArray();
+
+            if (! empty($tokens)) {
+                $statusLabel = method_exists($this, 'statusLabel')
+                    ? $this->statusLabel($serviceRequest->status)
+                    : ucfirst(str_replace('_', ' ', $serviceRequest->status));
+
+                NotificationService::sendFcmNotification(
+                    $tokens,
+                    'Vehicle Service Request',
+                    'Your request status is now '.$statusLabel,
+                    'request-status',
+                    [
+                        'id' => (string) $serviceRequest->id,
+                        'status' => (string) $serviceRequest->status,
+                    ]
+                );
+            }
+        }
 
         return response()->json([
             'error' => false,

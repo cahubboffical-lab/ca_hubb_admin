@@ -54,7 +54,7 @@ class NewsController extends Controller
 
             News::create([
                 'city_id' => $validated['city_id'],
-                'cover_image' => FileService::compressAndUpload($request->file('cover_image'), $this->uploadFolder),
+                'cover_image' => FileService::upload($request->file('cover_image'), $this->uploadFolder),
                 'english_html' => $validated['english_html'],
                 'urdu_html' => $validated['urdu_html'],
                 'created_by' => Auth::id(),
@@ -150,7 +150,7 @@ class NewsController extends Controller
             ];
 
             if ($request->hasFile('cover_image')) {
-                $data['cover_image'] = FileService::compressAndReplace(
+                $data['cover_image'] = FileService::replace(
                     $request->file('cover_image'),
                     $this->uploadFolder,
                     $news->getRawOriginal('cover_image')

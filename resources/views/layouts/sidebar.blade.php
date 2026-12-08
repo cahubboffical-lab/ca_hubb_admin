@@ -4,7 +4,7 @@
             <div class="d-block">
                 <div class="logo text-center">
                     <a href="{{ url('home') }}">
-                        <img src="{{ $company_logo ?? '' }}"
+                        <img src="{{ asset('images/ca_hubb_logo.png') }}"
                             data-custom-image="{{ url('assets/images/logo/sidebar_logo.png') }}" alt="Logo"
                             srcset="">
                     </a>
@@ -47,11 +47,25 @@
                     'startup-ad-delete'])
 
                     <div class="sidebar-new-title">{{ __('Advertisement Management') }}</div>
+                    @php
+                        $pendingAdvertisementCount = \App\Models\Item::where('status', '!=', 'approved')
+                            ->whereNull('deleted_at')
+                            ->count();
+                    @endphp
+
                     @canany(['advertisement-list', 'advertisement-update', 'advertisement-delete'])
                         <li class="sidebar-item">
                             <a href="{{ route('advertisement.index') }}" class='sidebar-link'>
                                 <i class="bi bi-ui-radios-grid"></i>
-                                <span class="menu-item">{{ __('Advertisement') }}</span>
+                                <span class="menu-item">
+                                    {{ __('Advertisement') }}
+
+                                    @if ($pendingAdvertisementCount > 0)
+                                        <span class="badge bg-danger rounded-pill ms-2">
+                                            {{ $pendingAdvertisementCount }}
+                                        </span>
+                                    @endif
+                                </span>
                             </a>
                         </li>
                     @endcanany
@@ -106,7 +120,7 @@
                         <li class="sidebar-item sidebar-submenus">
                             <a href="{{ route('package.payment-transactions.index') }}" class='sidebar-link'>
                                 <i class="bi bi-cash-coin"></i>
-                                <span class="menu-item">{{ __('Payment Transactions') }}</span>
+                                <span class="menu-item">{{ __('All Transactions') }}</span>
                             </a>
                         </li>
                     @endcan
@@ -114,7 +128,7 @@
                         <li class="sidebar-item sidebar-submenus">
                             <a href="{{ route('package.bank-transfer.index') }}" class='sidebar-link'>
                                 <i class="bi bi-bank"></i>
-                                <span class="menu-item">{{ __('Bank Transfer') }}</span>
+                                <span class="menu-item">{{ __('Payment Requests') }}</span>
                             </a>
                         </li>
                     @endcan
@@ -170,7 +184,32 @@
                             @if ($pendingServices['car_inspection'] ?? false)<span class="service-pending-dot" title="{{ __('Pending request') }}" aria-label="{{ __('Pending request') }}"></span>@endif
                             {{ __('Car Inspection') }}
                         </div>
-                        @can('car-inspection-request-list')
+                        
+                        @can('car-inspection-lead-list')
+                            <li class="sidebar-item">
+                                <a href="{{ route('car-inspection-leads.index') }}" class="sidebar-link">
+                                    <i class="fas fa-user-plus"></i>
+                                    <span class="menu-item">{{ __('Inspection Leads') }}</span>
+                                </a>
+                            </li>
+                        @endcan
+
+
+                        @can('car-inspection-report-list')
+                            <li class="sidebar-item">
+                                <a
+                                    href="{{ route('car-inspection-reports.index') }}"
+                                    class="sidebar-link"
+                                >
+                                    <i class="fas fa-clipboard-check"></i>
+                                    <span class="menu-item">
+                                        {{ __('Inspection Reports') }}
+                                    </span>
+                                </a>
+                            </li>
+                        @endcan
+
+@can('car-inspection-request-list')
                             <li class="sidebar-item sidebar-submenus">
                                 <a href="{{ route('service-packages.requests', ['section' => 'car-inspection']) }}" class='sidebar-link'>
                                     <i class="bi bi-inbox"></i>
@@ -194,7 +233,32 @@
                                 </a>
                             </li>
                         @endcanany
-                    @endcanany
+                    
+                        <li class="sidebar-item sidebar-submenus">
+                            <a
+                                href="{{ route('inspection-settings.payments') }}"
+                                class="sidebar-link"
+                            >
+                                <i class="bi bi-wallet2"></i>
+                                <span class="menu-item">
+                                    {{ __('Inspection Payments') }}
+                                </span>
+                            </a>
+                        </li>
+
+                        <li class="sidebar-item sidebar-submenus">
+                            <a
+                                href="{{ route('inspection-settings.prices') }}"
+                                class="sidebar-link"
+                            >
+                                <i class="bi bi-cash-stack"></i>
+                                <span class="menu-item">
+                                    {{ __('Inspection Prices') }}
+                                </span>
+                            </a>
+                        </li>
+
+@endcanany
 
                     @canany(['sell-for-me-request-list', 'sell-for-me-request-update', 'sell-for-me-package-list', 'sell-for-me-package-create', 'sell-for-me-package-update', 'sell-for-me-package-delete'])
                         <div class="sidebar-new-title mt-2">
@@ -264,7 +328,13 @@
                             {{ __('Car Finance') }}
                         </div>
                         @canany(['car-finance-bank-list', 'car-finance-bank-create', 'car-finance-bank-update', 'car-finance-bank-delete'])
-                            <li class="sidebar-item sidebar-submenus">
+                            
+                    <li class="sidebar-item sidebar-submenus">
+                            <i class="bi bi-percent"></i>
+                        </a>
+                    </li>
+
+<li class="sidebar-item sidebar-submenus">
                                 <a href="{{ route('car-finance-banks.index') }}" class='sidebar-link'>
                                     <i class="bi bi-bank"></i>
                                     <span class="menu-item">{{ __('Banks') }}</span>
@@ -528,7 +598,93 @@
                         </li>
                     @endif
                 @endcanany
-            </ul>
+            
+
+
+
+</ul>
         </div>
     </div>
 </div>
+
+
+<!-- CA_HUBB_SIDEBAR_SCROLL_FIX_START -->
+<script>
+(function () {
+    const KEY = 'caHubbSidebarScroll';
+
+    function wrapper() {
+        return document.querySelector('#sidebar .sidebar-wrapper');
+    }
+
+    function save() {
+        const el = wrapper();
+        if (!el) return;
+
+        localStorage.setItem(KEY, String(el.scrollTop));
+    }
+
+    function restore() {
+        const el = wrapper();
+        if (!el) return;
+
+        const value = parseInt(localStorage.getItem(KEY) || '0', 10);
+
+        if (!isNaN(value) && value > 0) {
+            el.scrollTop = value;
+        }
+    }
+
+    function init() {
+        const el = wrapper();
+        const sidebar = document.querySelector('#sidebar');
+
+        if (!el || !sidebar) {
+            setTimeout(init, 100);
+            return;
+        }
+
+        restore();
+
+        el.addEventListener('scroll', save, { passive: true });
+        el.addEventListener('wheel', function () {
+            setTimeout(save, 20);
+        }, { passive: true });
+
+        sidebar.addEventListener('mousedown', function (e) {
+            if (e.target.closest('a[href]')) {
+                save();
+            }
+        }, true);
+
+        sidebar.addEventListener('click', function (e) {
+            if (e.target.closest('a[href]')) {
+                save();
+            }
+        }, true);
+
+        window.addEventListener('beforeunload', save);
+
+        // PerfectScrollbar/Laravel JS may reset scroll after load,
+        // so force restore for a short period.
+        let count = 0;
+
+        const timer = setInterval(function () {
+            restore();
+            count++;
+
+            if (count >= 20) {
+                clearInterval(timer);
+            }
+        }, 150);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();
+</script>
+<!-- CA_HUBB_SIDEBAR_SCROLL_FIX_END -->
+

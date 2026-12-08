@@ -18,7 +18,7 @@
     <div class="justify-content-md-end justify-content-sm-center login-box d-flex align-items-center">
         <div class="col-lg-3 col-12 card" id="auth-box">
             <div class="auth-logo mb-5 d-block">
-                <img id="company_logo" src="{{ $company_logo ?? '' }}" data-custom-image="{{asset('assets/images/logo/sidebar_logo.png')}}" alt="Logo">
+                <img id="company_logo" src="{{ asset('images/ca_hubb_logo.png') }}" data-custom-image="{{asset('assets/images/logo/sidebar_logo.png')}}" alt="Logo">
             </div>
             <div class="center mtop-75">
                 <div class='login_heading'>

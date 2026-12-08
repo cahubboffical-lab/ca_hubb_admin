@@ -15,7 +15,7 @@
     <div class="col-md-6">
         <div class="form-group mb-3">
             <label for="name">{{ __('Name') }} <span class="text-danger">*</span></label>
-            <input type="text" name="name" id="name" class="form-control" value="{{ old('name', $servicePackage->name) }}" required>
+            <input type="text" name="name" id="name" class="form-control" value="{{ old('name', $servicePackage->name) }}" required pattern="[A-Za-z ]+" data-parsley-pattern="^[A-Za-z ]+$" data-parsley-pattern-message="{{ __('Name must contain alphabets only.') }}" oninput="this.value = this.value.replace(/[^A-Za-z ]/g, '')">
         </div>
     </div>
 

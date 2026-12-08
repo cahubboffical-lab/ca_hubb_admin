@@ -127,7 +127,7 @@ class ServicePackageController extends Controller
         ResponseService::noPermissionThenSendJson($this->packagePermission($section, 'create'));
 
         $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
+            'name' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z ]+$/'],
             'price' => 'required|numeric|min:0',
             'features' => 'required|array|min:1',
             'features.*' => 'nullable|string|max:255',
@@ -238,7 +238,7 @@ class ServicePackageController extends Controller
         $this->assertSectionMatchesPackage($section, $servicePackage);
 
         $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
+            'name' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z ]+$/'],
             'price' => 'required|numeric|min:0',
             'features' => 'required|array|min:1',
             'features.*' => 'nullable|string|max:255',
