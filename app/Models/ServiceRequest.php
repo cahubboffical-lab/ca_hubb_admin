@@ -18,6 +18,10 @@ abstract class ServiceRequest extends Model
     protected $fillable = [
         'user_id',
         'service_package_id',
+        'service_charge',
+        'payment_method',
+        'payment_reference',
+        'payment_status',
         'full_name',
         'phone_number',
         'city_id',
@@ -25,6 +29,8 @@ abstract class ServiceRequest extends Model
         'model_year',
         'car_variant',
         'car_condition',
+        'inspection_location_type',
+        'payment_mobile',
         'visit_area',
         'visit_date',
         'visit_start_time',
@@ -35,6 +41,7 @@ abstract class ServiceRequest extends Model
 
     protected $casts = [
         'model_year' => 'integer',
+        'service_charge' => 'decimal:2',
         'visit_date' => 'date:Y-m-d',
     ];
 

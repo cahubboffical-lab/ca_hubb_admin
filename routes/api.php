@@ -25,6 +25,12 @@ use Illuminate\Support\Facades\Route;
 */
 
 /* Authenticated Routes */
+
+    Route::middleware('auth:sanctum')->post('car-service-lead/opened', [\App\Http\Controllers\Api\CarServiceLeadController::class, 'opened']);
+Route::middleware('auth:sanctum')->post(
+    'user-engagement/opened',
+    [\App\Http\Controllers\Api\UserEngagementController::class, 'opened']
+);
 Route::group(['middleware' => ['auth:sanctum']], static function () {
     Route::post('reset-password', [ApiController::class, 'resetPassword']);
     Route::get('get-package', [ApiController::class, 'getPackage']);
@@ -83,6 +89,7 @@ Route::group(['middleware' => ['auth:sanctum']], static function () {
 
     Route::get('my-service-bookings', [MyServiceBookingController::class, 'index']);
     Route::post('car-inspection-requests', [CarInspectionRequestController::class, 'store']);
+Route::get('car-inspection-price-quote', [CarInspectionRequestController::class, 'quote']);
     Route::post('sell-for-me-requests', [SellForMeRequestController::class, 'store']);
     Route::post('car-registration-requests', [CarRegistrationRequestController::class, 'store']);
     Route::post('car-ownership-requests', [CarOwnershipRequestController::class, 'store']);
@@ -95,6 +102,9 @@ Route::get('car-finance-banks', [CarFinanceController::class, 'banks']);
 Route::get('fuel-prices/latest', [FuelPriceController::class, 'latest']);
 Route::get('startup-ads', [StartupAdController::class, 'random']);
 Route::get('auction-sheet-verification-price', [AuctionSheetVerificationController::class, 'price']);
+Route::post('password-reset/request', [ApiController::class, 'requestPasswordResetOtp']);
+Route::post('password-reset/verify', [ApiController::class, 'verifyPasswordResetOtp']);
+Route::post('password-reset/complete', [ApiController::class, 'completePasswordReset']);
 Route::get('user-exists', [ApiController::class, 'userExists']);
 Route::get('get-currencies', [ApiController::class, 'getCurrencies']);
 Route::get('get-car-models', [CarModelController::class, 'index']);
@@ -133,3 +143,9 @@ Route::get('get-categories-slug', [ApiController::class, 'getCategoriesSlug']);
 Route::get('get-blogs-slug', [ApiController::class, 'getBlogsSlug']);
 Route::get('get-featured-section-slug', [ApiController::class, 'getFeatureSectionSlug']);
 Route::get('get-seller-slug', [ApiController::class, 'getSellerSlug']);
+
+
+Route::middleware('auth:sanctum')->get(
+    'car-inspection-report/request/{requestId}',
+    [\App\Http\Controllers\CarInspectionReportController::class, 'apiReport']
+);

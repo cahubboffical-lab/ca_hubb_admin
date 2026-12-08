@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\UserFcmToken;
+use App\Services\NotificationService;
+
 use App\Models\CarInspectionRequest;
 use App\Models\SellForMeRequest;
 use App\Models\ServiceRequest;
@@ -103,6 +106,32 @@ class ServiceRequestAdminController extends Controller
             'admin_notes' => $validated['admin_notes'],
         ]);
 
+        // Notify the customer whenever admin changes request status.
+        $userId = $serviceRequest->user_id ?? null;
+
+        if ($userId) {
+            $tokens = UserFcmToken::where('user_id', $userId)
+                ->pluck('fcm_token')
+                ->toArray();
+
+            if (! empty($tokens)) {
+                $statusLabel = method_exists($this, 'statusLabel')
+                    ? $this->statusLabel($serviceRequest->status)
+                    : ucfirst(str_replace('_', ' ', $serviceRequest->status));
+
+                NotificationService::sendFcmNotification(
+                    $tokens,
+                    'Service Request',
+                    'Your request status is now '.$statusLabel,
+                    'request-status',
+                    [
+                        'id' => (string) $serviceRequest->id,
+                        'status' => (string) $serviceRequest->status,
+                    ]
+                );
+            }
+        }
+
         return response()->json([
             'error' => false,
             'message' => __('Request status updated successfully.'),
@@ -184,12 +213,70 @@ class ServiceRequestAdminController extends Controller
             .'<a class="btn btn-sm btn-success" href="'.e($whatsAppUrl).'" target="_blank" rel="noopener noreferrer">'
             .'<i class="fab fa-whatsapp me-1"></i>'.e(__('WhatsApp')).'</a>';
 
-        if ($canUpdate && $nextStatus !== null) {
-            $statusIcon = $nextStatus === ServiceRequest::STATUS_COMPLETED ? 'fas fa-check-circle' : 'fas fa-play-circle';
-            $statusClass = $nextStatus === ServiceRequest::STATUS_COMPLETED ? 'btn-success' : 'btn-primary';
-            $actions .= '<button type="button" class="btn btn-sm '.$statusClass.' update-request-status"'
-                .' data-url="'.e($statusUrl).'" data-status="'.e($nextStatus).'" data-label="'.e($this->statusLabel($nextStatus)).'">'
-                .'<i class="'.$statusIcon.' me-1"></i>'.e(__('Mark as :status', ['status' => $this->statusLabel($nextStatus)])).'</button>';
+        /*
+         * Car Inspection has its own report-driven workflow:
+         *
+         * Pending     -> Create Report
+         * In Progress -> Continue Report
+         * Completed   -> set automatically when report is published
+         */
+        if (
+            $canUpdate &&
+            $serviceRequest->serviceType() === 'car_inspection' &&
+            in_array(
+                $serviceRequest->status,
+                [
+                    ServiceRequest::STATUS_PENDING,
+                    ServiceRequest::STATUS_IN_PROGRESS,
+                ],
+                true
+            )
+        ) {
+            $reportUrl = route(
+                'car-inspection-reports.create',
+                [
+                    'request_id' => $serviceRequest->id,
+                    'user_id' => $serviceRequest->user_id,
+                ]
+            );
+
+            $reportLabel =
+                $serviceRequest->status === ServiceRequest::STATUS_PENDING
+                    ? __('Create Report')
+                    : __('Continue Report');
+
+            $actions .=
+                '<a class="btn btn-sm btn-info"'
+                .' href="'.e($reportUrl).'"'
+                .' style="background:#11b8cb;border-color:#11b8cb;color:#fff;white-space:nowrap">'
+                .'<i class="fas fa-file-medical-alt me-1"></i>'
+                .e($reportLabel)
+                .'</a>';
+
+        } elseif ($canUpdate && $nextStatus !== null) {
+
+            $statusIcon =
+                $nextStatus === ServiceRequest::STATUS_COMPLETED
+                    ? 'fas fa-check-circle'
+                    : 'fas fa-play-circle';
+
+            $statusClass =
+                $nextStatus === ServiceRequest::STATUS_COMPLETED
+                    ? 'btn-success'
+                    : 'btn-primary';
+
+            $actions .=
+                '<button type="button" class="btn btn-sm '
+                .$statusClass
+                .' update-request-status"'
+                .' data-url="'.e($statusUrl).'"'
+                .' data-status="'.e($nextStatus).'"'
+                .' data-label="'.e($this->statusLabel($nextStatus)).'">'
+                .'<i class="'.$statusIcon.' me-1"></i>'
+                .e(__('Mark as :status', [
+                    'status' => $this->statusLabel($nextStatus)
+                ]))
+                .'</button>';
         }
 
         if ($canUpdate && $serviceRequest->canCancel()) {

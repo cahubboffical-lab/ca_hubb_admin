@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CarInspectionRequest;
 use App\Models\Category;
 use App\Models\Package;
 use App\Models\PackageCategory;
@@ -623,7 +624,7 @@ class PackageController extends Controller {
         $sort = $request->sort ?? 'id';
         $order = $request->order ?? 'DESC';
 
-        $sql = PaymentTransaction::with('user')->orderBy($sort, $order);
+        $sql = PaymentTransaction::with(['user', 'package'])->orderBy($sort, $order);
         if (!empty($request->search)) {
             $sql = $sql->search($request->search);
         }
@@ -638,6 +639,15 @@ class PackageController extends Controller {
             $tempRow = $row->toArray();
             $tempRow['created_at'] = Carbon::createFromFormat('Y-m-d H:i:s', $row->created_at)->format('d-m-y H:i:s');
             $tempRow['updated_at'] = Carbon::createFromFormat('Y-m-d H:i:s', $row->updated_at)->format('d-m-y H:i:s');
+
+            $tempRow['user_name'] = $row->user?->name ?? '—';
+            $tempRow['user_email'] = $row->user?->email ?? '—';
+            $tempRow['user_mobile'] = $row->user?->mobile ?? '—';
+            $tempRow['package_name'] = $row->car_inspection_request_id
+                ? ('Car Inspection #' . $row->car_inspection_request_id)
+                : ($row->package?->name ?? '—');
+            $tempRow['transaction_id'] = $row->order_id ?: ('TXN-' . $row->id);
+
             $rows[] = $tempRow;
         }
 
@@ -656,7 +666,10 @@ class PackageController extends Controller {
         $sort = $request->sort ?? 'id';
         $order = $request->order ?? 'DESC';
 
-        $sql = PaymentTransaction::with('user')->where('payment_gateway' ,'BankTransfer')->orderBy($sort, $order);
+        $sql = PaymentTransaction::with(['user', 'package'])
+            ->where('payment_gateway', 'BankTransfer')
+            ->whereIn('payment_status', ['pending', 'under review'])
+            ->orderBy($sort, $order);
         if (!empty($request->search)) {
             $sql = $sql->search($request->search);
         }
@@ -670,6 +683,15 @@ class PackageController extends Controller {
             $tempRow = $row->toArray();
             $tempRow['created_at'] = Carbon::createFromFormat('Y-m-d H:i:s', $row->created_at)->format('d-m-y H:i:s');
             $tempRow['updated_at'] = Carbon::createFromFormat('Y-m-d H:i:s', $row->updated_at)->format('d-m-y H:i:s');
+
+            $tempRow['user_name'] = $row->user?->name ?? '—';
+            $tempRow['user_email'] = $row->user?->email ?? '—';
+            $tempRow['user_mobile'] = $row->user?->mobile ?? '—';
+            $tempRow['package_name'] = $row->car_inspection_request_id
+                ? ('Car Inspection #' . $row->car_inspection_request_id)
+                : ($row->package?->name ?? '—');
+            $tempRow['transaction_id'] = $row->order_id ?: ('TXN-' . $row->id);
+
             if (Auth::user()->can('featured-advertisement-package-update')) {
                 $tempRow['operate'] = BootstrapTableService::editButton(route('package.bank-transfer.update-status', $row->id), true, '#editStatusModal', 'edit-status', $row->id);
             }
@@ -697,10 +719,27 @@ class PackageController extends Controller {
                 
                 $userTokens = UserFcmToken::where('user_id', $transaction->user_id)->pluck('fcm_token')->toArray();
 
-                if ($request->payment_status === 'succeed') {
+                if (
+                    $request->payment_status === 'succeed' &&
+                    $transaction->car_inspection_request_id
+                ) {
+                    CarInspectionRequest::whereKey(
+                        $transaction->car_inspection_request_id
+                    )->update([
+                        'payment_status' => 'paid',
+                    ]);
+                } elseif ($request->payment_status === 'rejected' &&
+                    $transaction->car_inspection_request_id
+                ) {
+                    CarInspectionRequest::whereKey(
+                        $transaction->car_inspection_request_id
+                    )->update([
+                        'payment_status' => 'rejected',
+                    ]);
+                } elseif ($request->payment_status === 'succeed') {
                     $parts = explode('-', $transaction->order_id);
-                    $package_id = $parts[2];
-                    $package = Package::find((int) $package_id);
+                    $package_id = $parts[2] ?? null;
+                    $package = $package_id ? Package::find((int) $package_id) : null;
                     
                 if ($package) {
                         UserPurchasedPackage::create([
@@ -721,7 +760,9 @@ class PackageController extends Controller {
                 // NOW handle the external notification logic after commit
                 if (!empty($userTokens)) {
                     if ($request->payment_status === 'succeed') {
-                        $title = "Package Purchased";
+                        $title = $transaction->car_inspection_request_id
+                            ? "Inspection Payment Approved"
+                            : "Package Purchased";
                         $body = 'Amount :- ' . $transaction->amount;
                         NotificationService::sendFcmNotification($userTokens, $title, $body, 'payment');
                     } elseif ($request->payment_status === 'rejected') {
@@ -730,7 +771,15 @@ class PackageController extends Controller {
                         NotificationService::sendFcmNotification($userTokens, $title, $body, 'payment');
                     }
                 }
-            return ResponseService::successResponse('Payment Status Updated Successfully');
+            if ($request->expectsJson() || $request->ajax()) {
+                return ResponseService::successResponse(
+                    'Payment Status Updated Successfully'
+                );
+            }
+
+            return redirect()
+                ->back()
+                ->with('success', 'Payment Status Updated Successfully');
         } catch (Throwable $th) {
             DB::rollBack();
             ResponseService::logErrorResponse($th, 'PackageController ->updateStatus');

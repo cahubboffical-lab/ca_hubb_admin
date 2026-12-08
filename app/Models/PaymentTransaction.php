@@ -16,12 +16,17 @@ class PaymentTransaction extends Model {
         'payment_status',
         'created_at',
         'updated_at',
-        'payment_receipt'
+        'payment_receipt',
+        'car_inspection_request_id'
     ];
     use HasFactory;
     protected $appends = ['payment_status_uper'];
     public function user() {
         return $this->belongsTo(User::class);
+    }
+
+    public function package() {
+        return $this->belongsTo(Package::class)->withTrashed();
     }
 
     public function scopeSearch($query, $search) {

@@ -1,5 +1,6 @@
 <?php
 
+
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 
@@ -17,3 +18,13 @@ use Illuminate\Support\Facades\Artisan;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+app(\Illuminate\Console\Scheduling\Schedule::class)
+    ->command('fuel:refresh')
+    ->dailyAt('06:00')
+    ->timezone('Asia/Karachi');
+
+app(\Illuminate\Console\Scheduling\Schedule::class)
+    ->command('engagement:send-reminders')
+    ->everyMinute();
+

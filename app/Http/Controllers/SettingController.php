@@ -98,7 +98,7 @@ class SettingController extends Controller
     {
         ResponseService::noPermissionThenSendJson('settings-update');
         $validator = Validator::make($request->all(), [
-            'company_name' => 'nullable',
+            'company_name' => ['nullable', 'regex:/^[A-Za-z ]+$/'],
             'company_email' => 'nullable',
             'company_tel1' => ['sometimes', 'required', 'regex:/^[0-9]{11}$/'],
             'company_tel2' => ['sometimes', 'nullable', 'regex:/^[0-9]{11}$/'],

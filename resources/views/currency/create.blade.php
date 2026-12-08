@@ -39,7 +39,7 @@
                                 <div class="form-group mb-3 mandatory">
                                     <label for="name">{{ __('Name') }}</label>
                                     <input type="text" name="name" id="name" class="form-control"
-                                        data-parsley-required="true" placeholder="Enter the Currency Name" required>
+                                        data-parsley-required="true" placeholder="Enter the Currency Name" required pattern="[A-Za-z ]+" data-parsley-pattern="^[A-Za-z ]+$" data-parsley-pattern-message="{{ __('Name must contain alphabets only.') }}" oninput="this.value = this.value.replace(/[^A-Za-z ]/g, '')">
                                 </div>
                             </div>
                             <div class="col-md-6">

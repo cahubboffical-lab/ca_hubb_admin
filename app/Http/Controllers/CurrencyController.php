@@ -83,7 +83,7 @@ class CurrencyController extends Controller
 
         $validator = Validator::make($request->all(), [
             'iso_code' => 'required|string|unique:currencies,iso_code',
-            'name' => 'required|string|unique:currencies,name',
+            'name' => ['required', 'string', 'unique:currencies,name', 'regex:/^[A-Za-z ]+$/'],
             'symbol' => 'required|string',
             'symbol_position' => 'required|in:left,right',
             'country_id' => 'required|integer',
@@ -128,7 +128,7 @@ class CurrencyController extends Controller
         // dd($request->all());
 
         $validator = Validator::make($request->all(), [
-            'name' => 'required',
+            'name' => ['required', 'string', 'regex:/^[A-Za-z ]+$/'],
             'symbol' => 'required',
             'iso_code' => 'required',
             'symbol_position' => 'required',
